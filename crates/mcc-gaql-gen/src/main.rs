@@ -823,14 +823,25 @@ async fn cmd_enrich_proto(
     let proto_cache_path = proto_docs_cache::get_cache_path()?;
 
     let proto_cache = if proto_cache_path.exists() {
-        println!("Loading proto docs from cache: {:?}", proto_cache_path);
-        proto_docs_cache::ProtoDocsCache::load_from_disk(&proto_cache_path)?
+        let cache = proto_docs_cache::ProtoDocsCache::load_from_disk(&proto_cache_path)?;
+        if proto_docs_cache::matches_pinned_rev(&cache) {
+            println!("Loading proto docs from cache: {:?}", proto_cache_path);
+            cache
+        } else {
+            println!(
+                "Proto docs cache at {:?} was built from googleads-rs commit {}. Rebuilding from proto files...",
+                proto_cache_path, cache.googleads_rs_commit
+            );
+            let proto_dir = proto_locator::find_googleads_proto_dir()?;
+            println!("Found proto directory: {:?}", proto_dir);
+            proto_docs_cache::load_or_build_cache(&proto_dir, false)?
+        }
     } else {
         // Build from scratch
         println!("Proto docs cache not found. Building from proto files...");
         let proto_dir = proto_locator::find_googleads_proto_dir()?;
         println!("Found proto directory: {:?}", proto_dir);
-        proto_docs_cache::load_or_build_cache(&proto_dir)?
+        proto_docs_cache::load_or_build_cache(&proto_dir, false)?
     };
 
     let proto_stats = proto_cache.stats();
@@ -1430,21 +1441,35 @@ async fn cmd_parse_protos(output: Option<PathBuf>, force: bool) -> Result<()> {
         .context("Could not determine output path")?;
     log::info!("Output path: {:?}", output_path);
 
-    // Check if we should skip (cache exists and not forced)
+    let current_commit = proto_docs_cache::current_commit(&proto_dir);
+
+    // Skip only when the cache exists, was not forced, and was built from the
+    // pinned googleads-rs commit. Same-major upgrades keep the same cache path,
+    // so existence alone is not enough.
     if !force && output_path.exists() {
-        println!(
-            "Proto docs cache already exists at {:?}. Use --force to rebuild.",
-            output_path
-        );
-        let cache = proto_docs_cache::ProtoDocsCache::load_from_disk(&output_path)?;
-        let stats = cache.stats();
-        println!("{}", stats);
-        return Ok(());
+        match proto_docs_cache::ProtoDocsCache::load_from_disk(&output_path) {
+            Ok(cache) if cache.is_valid(&current_commit) => {
+                println!(
+                    "Proto docs cache is up to date at {:?}. Use --force to rebuild.",
+                    output_path
+                );
+                println!("{}", cache.stats());
+                return Ok(());
+            }
+            Ok(cache) => println!(
+                "Proto docs cache at {:?} was built from googleads-rs commit {} but the pinned commit is {}. Rebuilding...",
+                output_path, cache.googleads_rs_commit, current_commit
+            ),
+            Err(e) => println!(
+                "Could not load proto docs cache at {:?}: {}. Rebuilding...",
+                output_path, e
+            ),
+        }
     }
 
     // Build the cache
     println!("Parsing proto files (this may take a minute)...");
-    let cache = proto_docs_cache::load_or_build_cache(&proto_dir)?;
+    let cache = proto_docs_cache::load_or_build_cache(&proto_dir, force)?;
 
     // Save to the specified output path
     cache.save_to_disk(&output_path)?;

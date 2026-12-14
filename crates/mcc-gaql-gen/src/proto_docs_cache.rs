@@ -11,6 +11,7 @@ use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::proto_locator;
 use crate::proto_parser::{ProtoEnumDoc, ProtoMessageDoc};
 
 use mcc_gaql_common::GOOGLEADS_API_VERSION;
@@ -347,6 +348,21 @@ pub fn get_cache_path() -> Result<PathBuf> {
     Ok(cache_dir.join(format!("proto_docs_{GOOGLEADS_API_VERSION}.json")))
 }
 
+/// Commit the proto cache is keyed by: the Cargo.lock-pinned googleads-rs rev
+/// when known, else the commit directory recorded in the cargo checkout path.
+pub fn current_commit(proto_dir: &Path) -> String {
+    proto_locator::pinned_rev()
+        .map(str::to_string)
+        .unwrap_or_else(|| extract_commit_from_path(proto_dir).unwrap_or_default())
+}
+
+/// True when `cache` was built from the pinned googleads-rs rev. When the pin is
+/// unknown (build without Cargo.lock) identity cannot be checked and the cache
+/// is accepted, preserving the pre-existing `"unknown"` fallback.
+pub fn matches_pinned_rev(cache: &ProtoDocsCache) -> bool {
+    proto_locator::pinned_rev().is_none_or(|rev| cache.is_valid(rev))
+}
+
 /// Build the cache by parsing all proto files.
 pub fn build_cache(proto_dir: &Path, api_version: &str, commit: &str) -> Result<ProtoDocsCache> {
     let (messages, enums) = crate::proto_parser::parse_all_protos(proto_dir)?;
@@ -358,24 +374,27 @@ pub fn build_cache(proto_dir: &Path, api_version: &str, commit: &str) -> Result<
     Ok(cache)
 }
 
-/// Load or build the cache.
+/// Load or build the cache, rebuilding when `force` is set or when the cached
+/// googleads-rs commit differs from the pinned one.
 /// Note: This function does NOT save the cache to disk. Callers should call
 /// `cache.save_to_disk(&path)` explicitly after building if they want to persist it.
-pub fn load_or_build_cache(proto_dir: &PathBuf) -> Result<ProtoDocsCache> {
+pub fn load_or_build_cache(proto_dir: &PathBuf, force: bool) -> Result<ProtoDocsCache> {
     let cache_path = get_cache_path()?;
+    let current_commit = current_commit(proto_dir);
 
-    // Try to load existing cache first
-    if cache_path.exists() {
+    if !force && cache_path.exists() {
         match ProtoDocsCache::load_from_disk(&cache_path) {
             Ok(cache) => {
-                // Check if cache is still valid (same commit)
-                let current_commit = extract_commit_from_path(proto_dir).unwrap_or_default();
                 if cache.is_valid(&current_commit) {
                     log::info!("Using cached proto docs from {:?}", cache_path);
                     return Ok(cache);
-                } else {
-                    log::info!("Proto docs cache invalidated - rebuilding...");
                 }
+                log::info!(
+                    "Proto docs cache at {:?} was built from commit {} but the pin is {} - rebuilding...",
+                    cache_path,
+                    cache.googleads_rs_commit,
+                    current_commit
+                );
             }
             Err(e) => {
                 log::warn!("Failed to load proto docs cache: {} - rebuilding...", e);
@@ -383,15 +402,9 @@ pub fn load_or_build_cache(proto_dir: &PathBuf) -> Result<ProtoDocsCache> {
         }
     }
 
-    // Build new cache
-    let api_version = GOOGLEADS_API_VERSION;
-    let commit = extract_commit_from_path(proto_dir).unwrap_or_default();
-
     log::info!("Parsing proto files from {:?}", proto_dir);
-    let cache = build_cache(proto_dir, api_version, &commit)?;
-
-    let stats = cache.stats();
-    log::info!("{}", stats);
+    let cache = build_cache(proto_dir, GOOGLEADS_API_VERSION, &current_commit)?;
+    log::info!("{}", cache.stats());
 
     Ok(cache)
 }
@@ -494,6 +507,26 @@ mod tests {
 
         assert!(cache.is_valid("abc123"));
         assert!(!cache.is_valid("different"));
+    }
+
+    #[test]
+    fn test_current_commit_prefers_pinned_rev() {
+        let pinned = proto_locator::pinned_rev()
+            .expect("build.rs must embed MCC_GAQL_GOOGLEADS_RS_REV from Cargo.lock");
+        assert_eq!(current_commit(Path::new("/nonexistent")), pinned);
+    }
+
+    #[test]
+    fn test_cache_matches_pinned_rev() {
+        let pinned = proto_locator::pinned_rev().unwrap();
+        assert!(matches_pinned_rev(&ProtoDocsCache::new(
+            GOOGLEADS_API_VERSION.to_string(),
+            pinned.to_string(),
+        )));
+        assert!(!matches_pinned_rev(&ProtoDocsCache::new(
+            GOOGLEADS_API_VERSION.to_string(),
+            "deadbeef".to_string(),
+        )));
     }
 
     #[test]
