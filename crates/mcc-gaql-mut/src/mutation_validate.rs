@@ -4,7 +4,6 @@ use googleads_rs::coerce_value;
 use googleads_rs::descriptor_pool;
 use prost_reflect::Kind;
 
-
 pub fn validate_mutation_locally(
     resource_type: &str,
     field_updates: &[FieldUpdate],

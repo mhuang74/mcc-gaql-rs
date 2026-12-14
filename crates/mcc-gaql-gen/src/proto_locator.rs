@@ -4,8 +4,8 @@
 //! authoritative field-level documentation for the Google Ads API.
 
 use anyhow::Result;
-use std::path::{Path, PathBuf};
 use mcc_gaql_common::GOOGLEADS_API_VERSION;
+use std::path::{Path, PathBuf};
 
 /// googleads-rs git rev pinned in Cargo.lock at build time (`build.rs`).
 /// `None` when the build script could not read the lock file.
