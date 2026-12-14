@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Upgrade googleads-rs to v26.3.0 (Google Ads API v26, rev 0a563c5a7)
+- Bump workspace version to 0.24.0
+
 - Upgrade googleads-rs to v26.2.0 (Google Ads API v26, rev 6f0af69dc)
 - Bump workspace version to 0.23.0
 
