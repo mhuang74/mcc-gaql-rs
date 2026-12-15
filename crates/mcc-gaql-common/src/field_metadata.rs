@@ -3,13 +3,13 @@
 // This module contains only types and file I/O; no API calls.
 // API-fetching logic lives in mcc-gaql's field_metadata module.
 
+use crate::version::GOOGLEADS_API_VERSION;
 use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
 use tokio::fs;
-use crate::version::GOOGLEADS_API_VERSION;
 
 /// Represents metadata for a single Google Ads field
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]

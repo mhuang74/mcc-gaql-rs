@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::process::Command;
 
 fn main() {
@@ -11,6 +12,34 @@ fn main() {
     // Generate BUILD_TIME (ISO 8601 UTC)
     let build_time = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
     println!("cargo:rustc-env=BUILD_TIME={}", build_time);
+
+    // Embed the googleads-rs rev pinned in the workspace Cargo.lock so the proto
+    // docs cache can be keyed to it rather than to whatever checkout is found.
+    println!("cargo:rerun-if-changed=../../Cargo.lock");
+    if let Some(rev) = googleads_rs_rev() {
+        println!("cargo:rustc-env=MCC_GAQL_GOOGLEADS_RS_REV={}", rev);
+    }
+}
+
+/// googleads-rs git rev pinned in the workspace Cargo.lock
+/// (`source = "git+https://github.com/mhuang74/googleads-rs?rev=<sha>#<sha>"`).
+fn googleads_rs_rev() -> Option<String> {
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").ok()?;
+    let lock = std::fs::read_to_string(Path::new(&manifest_dir).join("../../Cargo.lock")).ok()?;
+    let mut in_package = false;
+    for line in lock.lines().map(str::trim) {
+        if line == "[[package]]" {
+            in_package = false;
+        } else if line == "name = \"googleads-rs\"" {
+            in_package = true;
+        } else if in_package && line.starts_with("source = \"") {
+            let rev = line.split('#').nth(1).unwrap_or("").trim_end_matches('"');
+            if rev.len() >= 7 && rev.chars().all(|c| c.is_ascii_hexdigit()) {
+                return Some(rev.to_string());
+            }
+        }
+    }
+    None
 }
 
 /// Get the short git hash, with optional -dirty suffix

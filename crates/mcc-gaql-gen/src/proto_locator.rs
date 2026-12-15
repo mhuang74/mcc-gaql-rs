@@ -4,8 +4,14 @@
 //! authoritative field-level documentation for the Google Ads API.
 
 use anyhow::Result;
-use std::path::{Path, PathBuf};
 use mcc_gaql_common::GOOGLEADS_API_VERSION;
+use std::path::{Path, PathBuf};
+
+/// googleads-rs git rev pinned in Cargo.lock at build time (`build.rs`).
+/// `None` when the build script could not read the lock file.
+pub fn pinned_rev() -> Option<&'static str> {
+    option_env!("MCC_GAQL_GOOGLEADS_RS_REV")
+}
 
 /// Locates the googleads-rs proto directory containing the current API version's proto files.
 ///
@@ -53,30 +59,43 @@ fn find_in_cargo_cache() -> Option<PathBuf> {
         return None;
     }
 
-    // Find googleads-rs-* directories
-    let entries = std::fs::read_dir(&checkouts_dir).ok()?;
-    for entry in entries.flatten() {
+    let mut candidates: Vec<(PathBuf, String)> = Vec::new();
+    for entry in std::fs::read_dir(&checkouts_dir).ok()?.flatten() {
         let dir_name = entry.file_name().to_string_lossy().to_string();
-
-        if dir_name.starts_with("googleads-rs-") {
-            // Cargo git checkouts have an extra subdirectory (the commit hash)
-            // e.g., googleads-rs-8474eea31d345ffd/c24dbfb/proto/...
-            let crate_dir = entry.path();
-
-            // Look for subdirectories within the checkout (the commit hash folders)
-            if let Ok(subdirs) = std::fs::read_dir(&crate_dir) {
-                for subdir in subdirs.flatten() {
-                    let proto_path = subdir.path().join(format!("proto/google/ads/googleads/{GOOGLEADS_API_VERSION}"));
-
-                    if proto_path.exists() {
-                        return Some(proto_path);
-                    }
+        if !dir_name.starts_with("googleads-rs-") {
+            continue;
+        }
+        // Cargo git checkouts have an extra subdirectory (the short rev)
+        // e.g., googleads-rs-8474eea31d345ffd/c24dbfb/proto/...
+        if let Ok(subdirs) = std::fs::read_dir(entry.path()) {
+            for subdir in subdirs.flatten() {
+                let proto_path = subdir.path().join(format!(
+                    "proto/google/ads/googleads/{GOOGLEADS_API_VERSION}"
+                ));
+                if proto_path.exists() {
+                    candidates.push((proto_path, subdir.file_name().to_string_lossy().to_string()));
                 }
             }
         }
     }
 
-    None
+    select_checkout(candidates, pinned_rev())
+}
+
+/// Pick the proto directory belonging to the pinned googleads-rs rev. Cargo
+/// keeps checkouts of previous revs side by side, so without this preference a
+/// parse after an upgrade can silently use the previous upgrade's protos.
+/// Returns `None` when the pin is known but its checkout is absent (the caller
+/// then bails with the `GOOGLEADS_PROTO_DIR` hint) and the first candidate when
+/// the pin is unknown.
+fn select_checkout(candidates: Vec<(PathBuf, String)>, pinned: Option<&str>) -> Option<PathBuf> {
+    match pinned {
+        Some(pinned) => candidates
+            .into_iter()
+            .find(|(_, commit)| pinned.starts_with(commit.as_str()))
+            .map(|(path, _)| path),
+        None => candidates.into_iter().next().map(|(path, _)| path),
+    }
 }
 
 /// Returns the path to a specific proto subdirectory.
@@ -100,6 +119,26 @@ pub fn get_enums_dir(proto_root: &Path) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_select_checkout_prefers_pinned_rev() {
+        let candidates = vec![
+            (PathBuf::from("/checkouts/a84d547"), "a84d547".to_string()),
+            (PathBuf::from("/checkouts/0a563c5"), "0a563c5".to_string()),
+        ];
+        assert_eq!(
+            select_checkout(
+                candidates.clone(),
+                Some("0a563c5a785fa76cf7cf58f6f3e3eb52f614c91a")
+            ),
+            Some(PathBuf::from("/checkouts/0a563c5"))
+        );
+        assert_eq!(select_checkout(candidates.clone(), Some("fffffff")), None);
+        assert_eq!(
+            select_checkout(candidates, None),
+            Some(PathBuf::from("/checkouts/a84d547"))
+        );
+    }
 
     /// Checks if proto files are available (googleads-rs dependency fetched)
     fn proto_files_available() -> bool {

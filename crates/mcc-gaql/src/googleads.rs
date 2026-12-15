@@ -156,15 +156,18 @@ pub async fn fields_query(api_context: GoogleAdsAPIAccess, query: &str) {
     let mut client =
         googleads_rs::current_gads_version::services::google_ads_field_service_client::GoogleAdsFieldServiceClient::with_interceptor(api_context.channel.clone(), api_context);
 
-    let response: googleads_rs::current_gads_version::services::SearchGoogleAdsFieldsResponse = client
-        .search_google_ads_fields(googleads_rs::current_gads_version::services::SearchGoogleAdsFieldsRequest {
-            query: query.to_owned(),
-            page_token: String::new(),
-            page_size: 10000,
-        })
-        .await
-        .unwrap()
-        .into_inner();
+    let response: googleads_rs::current_gads_version::services::SearchGoogleAdsFieldsResponse =
+        client
+            .search_google_ads_fields(
+                googleads_rs::current_gads_version::services::SearchGoogleAdsFieldsRequest {
+                    query: query.to_owned(),
+                    page_token: String::new(),
+                    page_size: 10000,
+                },
+            )
+            .await
+            .unwrap()
+            .into_inner();
 
     let mut stdout = tokio::io::stdout();
     for row in response.results {

@@ -11,8 +11,8 @@
 // tokio::net::TcpListener so no extra test dependencies are needed.
 
 use chrono::{Duration, Utc};
-use mcc_gaql_gen::scraper::{ScrapedDocs, ScrapedFieldDoc};
 use mcc_gaql_common::GOOGLEADS_API_VERSION;
+use mcc_gaql_gen::scraper::{ScrapedDocs, ScrapedFieldDoc};
 use std::collections::HashMap;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -431,13 +431,20 @@ async fn test_load_or_scrape_rescapes_when_stale() {
 
     // Start a mock server that returns valid HTML
     let mut responses = HashMap::new();
-    responses.insert(format!("/{GOOGLEADS_API_VERSION}/campaign"), (200, campaign_html()));
+    responses.insert(
+        format!("/{GOOGLEADS_API_VERSION}/campaign"),
+        (200, campaign_html()),
+    );
     let base_url = start_mock_server(responses, 5).await;
 
-    let result =
-        ScrapedDocs::scrape_all_with_base_url(&["campaign".to_string()], GOOGLEADS_API_VERSION, 0, &base_url)
-            .await
-            .unwrap();
+    let result = ScrapedDocs::scrape_all_with_base_url(
+        &["campaign".to_string()],
+        GOOGLEADS_API_VERSION,
+        0,
+        &base_url,
+    )
+    .await
+    .unwrap();
 
     // The fresh scrape should have found content
     assert!(
@@ -458,7 +465,10 @@ async fn test_scrape_all_with_mock_server_extracts_fields() {
     }
 
     let mut responses = HashMap::new();
-    responses.insert(format!("/{GOOGLEADS_API_VERSION}/campaign"), (200, campaign_html()));
+    responses.insert(
+        format!("/{GOOGLEADS_API_VERSION}/campaign"),
+        (200, campaign_html()),
+    );
 
     let base_url = start_mock_server(responses, 5).await;
 
@@ -500,14 +510,21 @@ async fn test_scrape_all_extracts_enum_values_via_mock() {
     }
 
     let mut responses = HashMap::new();
-    responses.insert(format!("/{GOOGLEADS_API_VERSION}/campaign"), (200, campaign_html()));
+    responses.insert(
+        format!("/{GOOGLEADS_API_VERSION}/campaign"),
+        (200, campaign_html()),
+    );
 
     let base_url = start_mock_server(responses, 5).await;
 
-    let result =
-        ScrapedDocs::scrape_all_with_base_url(&["campaign".to_string()], GOOGLEADS_API_VERSION, 0, &base_url)
-            .await
-            .unwrap();
+    let result = ScrapedDocs::scrape_all_with_base_url(
+        &["campaign".to_string()],
+        GOOGLEADS_API_VERSION,
+        0,
+        &base_url,
+    )
+    .await
+    .unwrap();
 
     let status_enums = result
         .get_enum_values("campaign.status")
@@ -529,10 +546,14 @@ async fn test_scrape_all_handles_404_gracefully() {
 
     let base_url = start_mock_server(responses, 5).await;
 
-    let result =
-        ScrapedDocs::scrape_all_with_base_url(&["campaign".to_string()], GOOGLEADS_API_VERSION, 0, &base_url)
-            .await
-            .unwrap();
+    let result = ScrapedDocs::scrape_all_with_base_url(
+        &["campaign".to_string()],
+        GOOGLEADS_API_VERSION,
+        0,
+        &base_url,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(
         result.resources_scraped, 0,
@@ -556,14 +577,21 @@ async fn test_scrape_all_handles_too_small_page_gracefully() {
     }
 
     let mut responses = HashMap::new();
-    responses.insert(format!("/{GOOGLEADS_API_VERSION}/campaign"), (200, tiny_page_html()));
+    responses.insert(
+        format!("/{GOOGLEADS_API_VERSION}/campaign"),
+        (200, tiny_page_html()),
+    );
 
     let base_url = start_mock_server(responses, 5).await;
 
-    let result =
-        ScrapedDocs::scrape_all_with_base_url(&["campaign".to_string()], GOOGLEADS_API_VERSION, 0, &base_url)
-            .await
-            .unwrap();
+    let result = ScrapedDocs::scrape_all_with_base_url(
+        &["campaign".to_string()],
+        GOOGLEADS_API_VERSION,
+        0,
+        &base_url,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(
         result.resources_scraped, 0,
@@ -581,14 +609,21 @@ async fn test_scrape_all_handles_large_unrelated_page_gracefully() {
     }
 
     let mut responses = HashMap::new();
-    responses.insert(format!("/{GOOGLEADS_API_VERSION}/campaign"), (200, large_unrelated_html()));
+    responses.insert(
+        format!("/{GOOGLEADS_API_VERSION}/campaign"),
+        (200, large_unrelated_html()),
+    );
 
     let base_url = start_mock_server(responses, 5).await;
 
-    let result =
-        ScrapedDocs::scrape_all_with_base_url(&["campaign".to_string()], GOOGLEADS_API_VERSION, 0, &base_url)
-            .await
-            .unwrap();
+    let result = ScrapedDocs::scrape_all_with_base_url(
+        &["campaign".to_string()],
+        GOOGLEADS_API_VERSION,
+        0,
+        &base_url,
+    )
+    .await
+    .unwrap();
 
     // Large but no "google-ads" marker → scraper skips the page
     assert_eq!(result.resources_scraped, 0);
@@ -635,9 +670,15 @@ async fn test_scrape_all_processes_multiple_resources() {
     }
 
     let mut responses = HashMap::new();
-    responses.insert(format!("/{GOOGLEADS_API_VERSION}/campaign"), (200, campaign_html()));
+    responses.insert(
+        format!("/{GOOGLEADS_API_VERSION}/campaign"),
+        (200, campaign_html()),
+    );
     // ad_group page uses unqualified ids
-    responses.insert(format!("/{GOOGLEADS_API_VERSION}/ad_group"), (200, unqualified_id_html()));
+    responses.insert(
+        format!("/{GOOGLEADS_API_VERSION}/ad_group"),
+        (200, unqualified_id_html()),
+    );
 
     let base_url = start_mock_server(responses, 10).await;
 
@@ -668,7 +709,10 @@ async fn test_scrape_all_partial_failure_continues() {
 
     // campaign succeeds; ad_group returns 404 — the scraper should continue and return campaign results
     let mut responses = HashMap::new();
-    responses.insert(format!("/{GOOGLEADS_API_VERSION}/campaign"), (200, campaign_html()));
+    responses.insert(
+        format!("/{GOOGLEADS_API_VERSION}/campaign"),
+        (200, campaign_html()),
+    );
     // ad_group is absent → 404
 
     let base_url = start_mock_server(responses, 10).await;
